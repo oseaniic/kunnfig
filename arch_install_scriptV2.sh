@@ -236,7 +236,7 @@ section_1() {
         # ── Pick EFI ──────────────────────────────────────────────
         mapfile -t _parts < <(
             lsblk -ln -o NAME,SIZE,FSTYPE,TYPE "/dev/$SEL_DRIVE" \
-            | awk '$4=="part"{fs=($3==""?"raw":$3); printf "%s  (%s  %s)\n",$1,$2,fs}'
+            | awk 'NR>1{fs=($3==""?"raw":$3); printf "%s  (%s  %s)\n",$1,$2,fs}'
         )
         if [ ${#_parts[@]} -eq 0 ]; then
             echo -e "${R}No partitions found on /dev/$SEL_DRIVE. Please create them first!${NC}"
