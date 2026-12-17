@@ -87,6 +87,10 @@ diagnostics() {
     mount "$ESP" /mnt/boot/efi
 
     h "machine";       date; cat /sys/class/dmi/id/{board_name,bios_version,bios_date}
+    h "GPUs, which one the BIOS booted on, monitor ports"
+    lspci -nn | grep -E 'VGA|Display|3D'
+    local c; for c in /sys/bus/pci/devices/*/boot_vga; do echo "$c: $(cat "$c")"; done
+    grep -H . /sys/class/drm/card*-*/status
     h "drives";        lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,PARTUUID,MODEL
     h "boot entries";  efibootmgr -v
     h "BIOS memory";   df -h /sys/firmware/efi/efivars; ls /sys/firmware/efi/efivars | grep '^dump-' | head
