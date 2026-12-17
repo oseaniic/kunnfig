@@ -6,24 +6,41 @@ die() { echo "xx  $*"; exit 1; }
 [ -d /sys/firmware/efi ] || die "Booted in BIOS mode, reboot the USB in UEFI mode."
 mountpoint -q /mnt && die "/mnt is in use, run: umount -R /mnt"
 
-# Root = the ext4 partition that has Arch on it
-ROOTS=()
-for p in $(lsblk -rnpo NAME,FSTYPE | awk '$2=="ext4" {print $1}'); do
+# pick the drives; Enter takes the detected one
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL
+
+# pick VAR "question" default choices...
+pick() {
+    local var=$1 q=$2 def=$3 i n; shift 3
+    echo; echo "$q"
+    i=1; for n in "$@"; do
+        echo "  $i) $(lsblk -dno NAME,SIZE,FSTYPE,LABEL "$n")$([ "$n" = "$def" ] && echo '   <- detected')"; ((i++))
+    done
+    while true; do
+        read -rp "number${def:+ [Enter = $def]}: " n
+        [ -z "$n" ] && [ -n "$def" ] && { printf -v "$var" %s "$def"; return; }
+        [[ $n =~ ^[1-9][0-9]*$ ]] && [ "$n" -le $# ] && { printf -v "$var" %s "${!n}"; return; }
+    done
+}
+
+# root: every ext4 partition; detected = the one with Arch on it
+mapfile -t EXT4 < <(lsblk -rnpo NAME,FSTYPE | awk '$2=="ext4" {print $1}')
+[ ${#EXT4[@]} -gt 0 ] || die "No ext4 partition found."
+DEF=
+for p in "${EXT4[@]}"; do
     mount -o ro "$p" /mnt 2>/dev/null || continue
-    [ -f /mnt/etc/arch-release ] && ROOTS+=("$p")
+    [ -f /mnt/etc/arch-release ] && DEF=${DEF:-$p}
     umount /mnt
 done
-[ ${#ROOTS[@]} -gt 0 ] || die "No Arch install found, check: lsblk -f"
-ROOT=${ROOTS[0]}
-if [ ${#ROOTS[@]} -gt 1 ]; then
-    echo "Which Arch?"; select ROOT in "${ROOTS[@]}"; do [ -n "$ROOT" ] && break; done
-fi
-
-# EFI partition = whatever that install's fstab mounts on /boot/efi
+pick ROOT "Which partition is Arch (/)?" "$DEF" "${EXT4[@]}"
 mount "$ROOT" /mnt || die "Could not mount $ROOT"
-ESP=$(findfs "$(awk '$1!~/^#/ && $2=="/boot/efi" {print $1}' /mnt/etc/fstab)" 2>/dev/null)
-[ -n "$ESP" ] || die "No /boot/efi in $ROOT's fstab, check: lsblk -f"
-mount "$ESP" /mnt/boot/efi || die "Could not mount $ESP"
+
+# EFI: every FAT partition; detected = what that install's fstab says
+mapfile -t FAT < <(lsblk -rnpo NAME,FSTYPE | awk '$2=="vfat" {print $1}')
+[ ${#FAT[@]} -gt 0 ] || die "No EFI (FAT32) partition found."
+DEF=$(findfs "$(awk '$1!~/^#/ && $2=="/boot/efi" {print $1}' /mnt/etc/fstab)" 2>/dev/null)
+pick ESP "Which partition is EFI (/boot/efi)?" "$DEF" "${FAT[@]}"
+mount --mkdir "$ESP" /mnt/boot/efi || die "Could not mount $ESP"
 echo "==> root $ROOT, EFI $ESP"
 
 diagnostics() {
